@@ -1,0 +1,47 @@
+title-text: ""
+title-font: "Cantarell Regular 60"
+desktop-image: "knight.png"
+desktop-image-scale-method: "padding"
+desktop-color: "#000000"
+desktop-image-h-align: "center"
+desktop-image-v-align: "center"terminal-font: "Fira Code Regular 16"
+terminal-left: "0"
+terminal-top: "0"
+terminal-width: "100%"
+terminal-height: "100%"
+terminal-border: "0"
+
++ boot_menu {
+    left = 0%
+    width = 35%
+    top = 38%
+    height = 150
+
+    item_height = 74
+    item_padding = 0
+    item_spacing = 8
+
+    icon_width = 50
+    icon_height = 50
+    item_icon_space = 20
+
+    item_font = "Toshira 32"
+    item_color = "#D9DBDC"
+
+    selected_item_font = "Toshira 32"
+    selected_item_color = "#B14046"
+
+    selected_item_pixmap_style = "select_*.png"
+}
+
++ label {
+    id = "__timeout__"
+    left = 42%
+    top = 80%
+    width = 300
+    height = 20
+    font = "Fira Code Regular 20"
+    color = "#ffffff"
+    align = "center"
+    text = "Booting in %ds"
+}

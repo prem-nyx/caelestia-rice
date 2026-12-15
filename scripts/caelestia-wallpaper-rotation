@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# Caelestia wallpaper rotation using a shuffle bag.
+# Every wallpaper is selected once per cycle before reshuffling.
+
+WALLPAPER_DIR="${WALLPAPER_DIR:-${HOME}/Pictures/Wallpapers}"
+MIN_INTERVAL_SECONDS="${MIN_INTERVAL_SECONDS:-300}"
+MAX_INTERVAL_SECONDS="${MAX_INTERVAL_SECONDS:-600}"
+
+if [[ ! "$MIN_INTERVAL_SECONDS" =~ ^[0-9]+$ ||
+      ! "$MAX_INTERVAL_SECONDS" =~ ^[0-9]+$ ]] \
+    || (( MIN_INTERVAL_SECONDS < 1 ||
+          MAX_INTERVAL_SECONDS < MIN_INTERVAL_SECONDS )); then
+    printf '[wallpaper-rotation] ERROR: Invalid interval settings.\n' >&2
+    exit 2
+fi
+
+log() {
+    printf '[wallpaper-rotation] %s\n' "$*"
+}
+
+for cmd in caelestia find shuf; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+        log "ERROR: $cmd was not found in PATH."
+        exit 127
+    fi
+done
+
+if [[ ! -d "$WALLPAPER_DIR" ]]; then
+    log "ERROR: Wallpaper directory does not exist: $WALLPAPER_DIR"
+    exit 1
+fi
+
+# Current shuffled queue and cycle history.
+declare -a CANDIDATES=()
+declare -a BAG=()
+declare -a USED_THIS_CYCLE=()
+
+# Remember the wallpaper already displayed before starting.
+LAST_WALLPAPER="$(caelestia wallpaper 2>/dev/null || true)"
+
+if [[ "$LAST_WALLPAPER" == "No wallpaper set" ]]; then
+    LAST_WALLPAPER=""
+fi
+
+# Check whether a path exists in a Bash array.
+path_in_array() {
+    local needle="$1"
+    shift
+
+    local item
+    for item in "$@"; do
+        [[ "$item" == "$needle" ]] && return 0
+    done
+
+    return 1
+}
+
+# Scan supported wallpapers recursively.
+refresh_candidates() {
+    CANDIDATES=()
+
+    mapfile -d '' -t CANDIDATES < <(
+        find "$WALLPAPER_DIR" -type f \
+            \( \
+                -iname '*.jpg'   -o \
+                -iname '*.jpeg'  -o \
+                -iname '*.png'   -o \
+                -iname '*.webp'  -o \
+                -iname '*.tif'   -o \
+                -iname '*.tiff'  -o \
+                -iname '*.gif'   -o \
+                -iname '*.mp4'   -o \
+                -iname '*.webm'  -o \
+                -iname '*.mkv' \
+            \) -print0
+    )
+}
+
+# Generate a completely new shuffled cycle.
+shuffle_new_cycle() {
+    local -a shuffled=()
+
+    USED_THIS_CYCLE=()
+
+    mapfile -d '' -t shuffled < <(
+        printf '%s\0' "${CANDIDATES[@]}" | shuf -z
+    )
+
+    # Prevent the first wallpaper of a new cycle from
+    # immediately matching the last wallpaper of the old cycle.
+    if (( ${#shuffled[@]} > 1 )) &&
+       [[ "${shuffled[0]}" == "$LAST_WALLPAPER" ]]; then
+
+        local swap_index=$((1 + RANDOM % (${#shuffled[@]} - 1)))
+        local first="${shuffled[0]}"
+
+        shuffled[0]="${shuffled[$swap_index]}"
+        shuffled[$swap_index]="$first"
+    fi
+
+    BAG=("${shuffled[@]}")
+
+    log "New shuffle cycle loaded: ${#BAG[@]} wallpaper(s)."
+}
+
+# Reconcile the existing queue with the current directory.
+# Removed files are discarded; new files are added randomly.
+sync_bag() {
+    local path
+    local -a kept=()
+    local -a additions=()
+    local -a shuffled_additions=()
+
+    for path in "${BAG[@]}"; do
+        if path_in_array "$path" "${CANDIDATES[@]}" &&
+           ! path_in_array "$path" "${USED_THIS_CYCLE[@]}"; then
+            kept+=("$path")
+        fi
+    done
+
+    BAG=("${kept[@]}")
+
+    for path in "${CANDIDATES[@]}"; do
+        if ! path_in_array "$path" "${USED_THIS_CYCLE[@]}" &&
+           ! path_in_array "$path" "${BAG[@]}"; then
+            additions+=("$path")
+        fi
+    done
+
+    if (( ${#additions[@]} > 0 )); then
+        mapfile -d '' -t shuffled_additions < <(
+            printf '%s\0' "${additions[@]}" | shuf -z
+        )
+
+        BAG+=("${shuffled_additions[@]}")
+
+        log "Added ${#additions[@]} new wallpaper(s) to the queue."
+    fi
+}
+
+random_interval() {
+    local span=$((MAX_INTERVAL_SECONDS - MIN_INTERVAL_SECONDS + 1))
+    printf '%s' "$((MIN_INTERVAL_SECONDS + RANDOM % span))"
+}
+
+log "Watching wallpaper directory: $WALLPAPER_DIR"
+log "Rotation interval: ${MIN_INTERVAL_SECONDS}-${MAX_INTERVAL_SECONDS} seconds"
+log "Shuffle-bag randomization enabled."
+
+while true; do
+    refresh_candidates
+
+    if (( ${#CANDIDATES[@]} < 2 )); then
+        log "Found ${#CANDIDATES[@]} wallpaper(s); at least two are needed."
+        sleep 60
+        continue
+    fi
+
+    # Load a new cycle when the previous queue is exhausted.
+    if (( ${#BAG[@]} == 0 )); then
+        shuffle_new_cycle
+    else
+        sync_bag
+
+        # If reconciliation removed every remaining entry,
+        # start a fresh cycle.
+        if (( ${#BAG[@]} == 0 )); then
+            shuffle_new_cycle
+        fi
+    fi
+
+    # Consume the next wallpaper from the shuffled queue.
+    chosen="${BAG[0]}"
+    BAG=("${BAG[@]:1}")
+
+    # Mark it as used even if applying it fails, preventing
+    # a problematic file from being repeatedly selected.
+    USED_THIS_CYCLE+=("$chosen")
+
+    log "Selecting: ${chosen##*/}"
+    log "Queue remaining: ${#BAG[@]} wallpaper(s)."
+
+    # Explicit selection preserves our preloaded shuffle order.
+    if caelestia wallpaper -f "$chosen"; then
+        LAST_WALLPAPER="$chosen"
+        log "Wallpaper applied successfully."
+    else
+        log "Failed to apply wallpaper: ${chosen##*/}" >&2
+    fi
+
+    delay="$(random_interval)"
+
+    log "Next change in ${delay} seconds."
+
+    sleep "$delay"
+done

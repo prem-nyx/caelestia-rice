@@ -1,0 +1,22 @@
+[Unit]
+Description=Caelestia automatic wallpaper rotation
+Documentation=https://github.com/AdiAmbassador/caelestia-aw
+After=graphical-session.target
+
+[Service]
+Type=simple
+
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=WALLPAPER_DIR=%h/Pictures/Wallpapers
+Environment=MIN_INTERVAL_SECONDS=300
+Environment=MAX_INTERVAL_SECONDS=600
+
+ExecStart=%h/.local/bin/caelestia-wallpaper-rotation
+
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=5
+
+[Install]
+WantedBy=default.target

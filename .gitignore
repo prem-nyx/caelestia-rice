@@ -1,0 +1,18 @@
+# Operating-system files
+.DS_Store
+Thumbs.db
+
+# Editor temporary files
+*~
+*.swp
+*.swo
+
+# Local backup and experimental configuration files
+*.backup
+*.before-*
+
+# Local repository preparation helper
+/prepare-caelestia-rice.sh
+*.backup.*
+*.bak
+*.bak.*
